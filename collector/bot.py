@@ -161,6 +161,7 @@ async def _run_recap(
     bot,
     db: aiosqlite.Connection,
     target_date: str | None = None,
+    lang: str = "zh",
 ) -> None:
     """Core recap logic shared by /recap command and daily job."""
     today = target_date or dt.date.today().isoformat()
@@ -197,6 +198,7 @@ async def _run_recap(
         total_count=len(data["messages"]),
         active_members=active_members,
         channel_id=int(channel_id_str),
+        lang=lang,
     )
 
     await send_recap(bot, send_to, recap_html)
@@ -209,21 +211,31 @@ async def recap_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> N
     if not msg:
         return
 
+    # Only allow /recap from the designated output channel
+    send_to = config.CHANNEL_ID or config.RECAP_CHAT_ID
+    if msg.chat_id != send_to:
+        return  # silently ignore /recap from other groups
+
     target_date = None
+    lang = "zh"
     if context.args:
-        try:
-            dt.date.fromisoformat(context.args[0])
-            target_date = context.args[0]
-        except ValueError:
-            await msg.reply_text("Usage: /recap [YYYY-MM-DD]")
-            return
+        for arg in context.args:
+            if arg.lower() in ("english", "en"):
+                lang = "en"
+            else:
+                try:
+                    dt.date.fromisoformat(arg)
+                    target_date = arg
+                except ValueError:
+                    await msg.reply_text("Usage: /recap [english] [YYYY-MM-DD]")
+                    return
 
     db: aiosqlite.Connection = context.bot_data["db"]
 
     await msg.reply_text("Generating recap...")
 
     try:
-        await _run_recap(context.bot, db, target_date)
+        await _run_recap(context.bot, db, target_date, lang=lang)
     except Exception as e:
         logger.exception("Recap generation failed")
         await msg.reply_text("Recap generation failed. Check logs for details.")
@@ -253,10 +265,10 @@ async def post_init(app: Application) -> None:
     if app.job_queue:
         app.job_queue.run_daily(
             daily_recap_job,
-            time=dt.time(hour=15, minute=0, second=0),
+            time=dt.time(hour=0, minute=0, second=0),  # 08:00 SGT = 00:00 UTC
             name="daily_recap",
         )
-        logger.info("Daily recap scheduled at 23:00 SGT (15:00 UTC)")
+        logger.info("Daily recap scheduled at 08:00 SGT (00:00 UTC)")
 
     logger.info("Bot started, background workers running")
 

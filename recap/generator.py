@@ -71,10 +71,11 @@ def _build_user_prompt(
     total_count: int,
     active_members: list[str],
     channel_id: int,
+    lang: str = "zh",
 ) -> str:
     """Build the user prompt with chat metadata and formatted messages."""
     members_str = ", ".join(active_members)
-    return (
+    prompt = (
         f"# 群聊记录 - {date}\n\n"
         f"群名：{chat_name}\n"
         f"消息数：{total_count} 条（已过滤噪音消息）\n"
@@ -83,6 +84,9 @@ def _build_user_prompt(
         f"---\n\n"
         f"{formatted_messages}"
     )
+    if lang == "en":
+        prompt += "\n\n**IMPORTANT: Generate the entire recap in English.**"
+    return prompt
 
 
 def _run_claude(system_prompt: str, user_prompt: str, env: dict) -> str:
@@ -151,6 +155,7 @@ async def generate_recap(
     total_count: int,
     active_members: list[str],
     channel_id: int,
+    lang: str = "zh",
 ) -> str:
     """Generate a recap using claude -p, with OpenRouter API fallback.
 
@@ -158,7 +163,7 @@ async def generate_recap(
         RuntimeError: If both claude -p and OpenRouter fail.
     """
     user_prompt = _build_user_prompt(
-        formatted_messages, chat_name, date, total_count, active_members, channel_id,
+        formatted_messages, chat_name, date, total_count, active_members, channel_id, lang,
     )
 
     # Primary: claude -p (free on subscription)
