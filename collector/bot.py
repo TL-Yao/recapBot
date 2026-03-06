@@ -278,7 +278,7 @@ async def post_init(app: Application) -> None:
         asyncio.create_task(process_pending_images(app)),
     ]
 
-    # Schedule daily recap at 23:00 UTC+8 (15:00 UTC)
+    # Schedule daily recap at 08:00 SGT (00:00 UTC)
     if app.job_queue:
         app.job_queue.run_daily(
             daily_recap_job,

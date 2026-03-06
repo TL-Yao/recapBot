@@ -37,6 +37,7 @@ telRecapBot/
 - SQLite (WAL mode) via aiosqlite
 - trafilatura + httpx for content extraction
 - Gemini Flash via OpenRouter for image classification
+- python-telegram-bot[job-queue] for daily recap scheduling
 
 ## Service Management
 
@@ -84,7 +85,7 @@ python -m pytest tests/ -v
 - All messages deduplicated via UNIQUE(chat_id, telegram_msg_id)
 - Recap pipeline: query non-noise messages → format with reply chains/links/images → one-shot LLM generation → HTML sanitize + split → send to channel
 - Recap LLM: `claude -p` primary (free), OpenRouter Haiku fallback
-- `/recap [YYYY-MM-DD]` for on-demand, daily job at 23:00 SGT (15:00 UTC)
+- `/recap [english] [YYYY-MM-DD]` for on-demand (only responds in CHANNEL_ID group), daily job at 08:00 SGT (00:00 UTC, past 24h)
 - Recap output: Telegram HTML with expandable blockquotes for minor topics + deep links
 
 ## Phase 2 Research (2026-03-06)

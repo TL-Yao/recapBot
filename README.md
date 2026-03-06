@@ -10,9 +10,9 @@ Telegram bot that monitors group chats, collects messages, fetches linked conten
   - Articles: trafilatura -> markdown.new fallback
 - **Image classification** — Gemini Flash (via OpenRouter) classifies images as meme/meaningful/noise
 - **Noise filtering** — rule-based pre-filter for emoji-only, short messages, etc.
-- **Daily recap generation** — Chinese daily summaries via `claude -p` (OpenRouter fallback), sent to Telegram channel
-  - `/recap` command for on-demand generation, `/recap YYYY-MM-DD` for specific dates
-  - Scheduled daily at 23:00 SGT
+- **Daily recap generation** — Chinese daily summaries via `claude -p` (OpenRouter fallback), sent to `CHANNEL_ID`
+  - `/recap [english] [YYYY-MM-DD]` — on-demand recap (only responds in `CHANNEL_ID` group)
+  - Scheduled daily at 08:00 SGT (past 24 hours)
 
 ## Project Structure
 
@@ -48,7 +48,8 @@ telRecapBot/
 - Python 3.9+
 - A Telegram bot token (from [@BotFather](https://t.me/BotFather))
 - Bot added to the target group(s) with **Group Privacy disabled**
-- OpenRouter API key (for image classification, optional)
+- OpenRouter API key (for image classification + recap fallback, optional)
+- `claude` CLI (for primary recap generation, optional — falls back to OpenRouter)
 
 ### Setup
 
@@ -77,8 +78,8 @@ Edit `.env`:
 | `BOT_TOKEN` | Telegram bot token (required) | `123456:ABC-DEF...` |
 | `GROUP_CHAT_IDS` | Comma-separated group IDs to monitor (required) | `-100xxx,-100yyy` |
 | `RECAP_CHAT_ID` | Group ID for daily recap (required) | `-100xxx` |
-| `CHANNEL_ID` | Channel ID for recap output | `0` (disabled) |
-| `OPENROUTER_API_KEY` | OpenRouter key for image classification | `sk-or-v1-...` |
+| `CHANNEL_ID` | Chat/channel ID for recap output (required for recap) | `-100xxx` |
+| `OPENROUTER_API_KEY` | OpenRouter key (image classification + recap fallback) | `sk-or-v1-...` |
 | `DB_PATH` | SQLite database path | `./data/telrecap.db` |
 | `IMAGE_DIR` | Downloaded images directory | `./data/images/` |
 
@@ -122,7 +123,7 @@ python -m pytest tests/ -v
                           ├── Photo messages --> store + async background classify
                           └── Noise filter   --> flag short/emoji-only messages
 
-[Daily 23:00 SGT / /recap command]
+[Daily 08:00 SGT / /recap command]
       |
       └── Query messages --> Format with reply chains/links/images
               --> One-shot LLM generation (claude -p / OpenRouter)
