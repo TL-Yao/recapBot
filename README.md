@@ -35,8 +35,6 @@ telRecapBot/
 │   ├── generator.py         # LLM prompt assembly + claude-cli/OpenRouter fallback
 │   └── sender.py            # HTML sanitization, splitting, Telegram delivery
 ├── tests/                   # Tests (pytest + pytest-asyncio)
-├── docs/
-│   └── phase0/              # Phase 0 exploration results and notes
 ├── data/                    # SQLite DB + images (gitignored)
 └── logs/                    # Runtime logs (gitignored)
 ```

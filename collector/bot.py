@@ -4,7 +4,6 @@ import datetime as dt
 import logging
 import os
 import re
-from datetime import datetime
 
 import aiosqlite
 from telegram import Update

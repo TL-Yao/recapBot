@@ -3,6 +3,5 @@ python-dotenv
 httpx
 trafilatura
 aiosqlite
-emoji
 pytest
 pytest-asyncio

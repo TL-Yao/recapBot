@@ -25,8 +25,6 @@ telRecapBot/
 │   ├── generator.py       # LLM prompt + claude-cli/OpenRouter fallback
 │   └── sender.py          # HTML sanitization, splitting, Telegram delivery
 ├── tests/                 # 123 tests (pytest + pytest-asyncio)
-├── docs/
-│   └── phase0/            # Phase 0 exploration results
 ├── data/                  # SQLite DB + downloaded images (gitignored)
 └── logs/                  # Runtime logs (gitignored)
 ```
@@ -88,11 +86,19 @@ python -m pytest tests/ -v
 - `/recap [english] [YYYY-MM-DD]` for on-demand (only responds in CHANNEL_ID group), daily job at 08:00 SGT (00:00 UTC, past 24h)
 - Recap output: Telegram HTML with expandable blockquotes for minor topics + deep links
 
-## Phase 2 Research (2026-03-06)
+## Recap Design Decisions
 
-Full research docs in `docs/phase2/`, output samples in `docs/phase2/recap-output-samples/`.
+**Pipeline:** One-shot LLM, not multi-step (cluster→summarize→merge). One-shot scored 9.4/10; multi-step adds latency and info-loss risk for no gain at <300 msgs/day.
 
-**Key decisions:** one-shot LLM (not multi-step pipeline), Telegram HTML (not MarkdownV2), rule-based + in-prompt noise filtering (not separate LLM classifier), reply-chain enrichment for topic untangling.
+**Output format:** Telegram HTML, not MarkdownV2. MarkdownV2 requires escaping 20+ chars; one miss breaks the entire message. HTML only needs `<>&` escaping.
+
+**Noise filtering:** Rule-based pre-filter + LLM in-prompt, not separate LLM classifier. Isolated classification loses context ("oh fak" looks like noise alone, but as a reply to breaking news it's meaningful).
+
+**Topic detection:** LLM does it natively with reply-chain enrichment `[replying to X "..."]`. No need for embedding-based clustering — tested and rejected (adds vector model dependency, fails on interleaved topics).
+
+**Prompt style (Var D):** Layered display — important topics expanded, minor topics in `<blockquote expandable>`. "Delete test" heuristic: if removing a topic means the reader misses nothing important, it's minor.
+
+**Key insights from POC:** Real data quality matches synthetic (9.3 vs 9.4). Claude-cli >> OpenRouter Sonnet (9.4 vs 7.7). Reply-chain enrichment is crucial for topic separation. Zero hallucinations across 23 attribution checks.
 
 ## Code Conventions
 
