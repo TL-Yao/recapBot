@@ -162,12 +162,29 @@ async def _run_recap(
     db: aiosqlite.Connection,
     target_date: str | None = None,
     lang: str = "zh",
+    use_24h: bool = False,
 ) -> None:
     """Core recap logic shared by /recap command and daily job."""
-    today = target_date or dt.date.today().isoformat()
-    date_start = f"{today}T00:00:00"
-    tomorrow = (dt.date.fromisoformat(today) + dt.timedelta(days=1)).isoformat()
-    date_end = f"{tomorrow}T00:00:00"
+    if target_date:
+        # Manual /recap with specific date: full day
+        today = target_date
+        date_start = f"{target_date}T00:00:00"
+        tomorrow = (dt.date.fromisoformat(target_date) + dt.timedelta(days=1)).isoformat()
+        date_end = f"{tomorrow}T00:00:00"
+    elif use_24h:
+        # Daily job: past 24 hours
+        now = dt.datetime.now(dt.timezone.utc)
+        end = now
+        start = now - dt.timedelta(hours=24)
+        date_start = start.strftime("%Y-%m-%dT%H:%M:%S")
+        date_end = end.strftime("%Y-%m-%dT%H:%M:%S")
+        today = dt.date.today().isoformat()
+    else:
+        # Manual /recap no date: today so far
+        today = dt.date.today().isoformat()
+        date_start = f"{today}T00:00:00"
+        tomorrow = (dt.date.today() + dt.timedelta(days=1)).isoformat()
+        date_end = f"{tomorrow}T00:00:00"
 
     chat_id = config.RECAP_CHAT_ID
     send_to = config.CHANNEL_ID or config.RECAP_CHAT_ID
@@ -245,7 +262,7 @@ async def daily_recap_job(context: ContextTypes.DEFAULT_TYPE) -> None:
     """Daily scheduled job — generates and sends recap."""
     db: aiosqlite.Connection = context.bot_data["db"]
     try:
-        await _run_recap(context.bot, db)
+        await _run_recap(context.bot, db, use_24h=True)
     except Exception:
         logger.exception("Daily recap job failed")
 
