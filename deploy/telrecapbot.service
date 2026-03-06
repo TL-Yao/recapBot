@@ -1,0 +1,16 @@
+[Unit]
+Description=Telegram Recap Bot
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=pi
+WorkingDirectory=/home/pi/telRecapBot
+ExecStart=/home/pi/telRecapBot/.venv/bin/python -m collector.bot
+Restart=on-failure
+RestartSec=10
+Environment=PATH=/home/pi/.local/bin:/usr/bin:/bin
+
+[Install]
+WantedBy=multi-user.target
