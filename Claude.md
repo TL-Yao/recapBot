@@ -20,7 +20,11 @@ telRecapBot/
 │   ├── run_collector.sh   # Start collector (background, PID tracked)
 │   ├── stop_collector.sh  # Stop collector
 │   └── status.sh          # Process status + DB stats
-├── tests/                 # 76 tests (pytest + pytest-asyncio)
+├── recap/
+│   ├── formatter.py       # Message formatting with reply chains, links, images
+│   ├── generator.py       # LLM prompt + claude-cli/OpenRouter fallback
+│   └── sender.py          # HTML sanitization, splitting, Telegram delivery
+├── tests/                 # 123 tests (pytest + pytest-asyncio)
 ├── docs/
 │   └── phase0/            # Phase 0 exploration results
 ├── data/                  # SQLite DB + downloaded images (gitignored)
@@ -55,7 +59,7 @@ source .venv/bin/activate
 python -m pytest tests/ -v
 ```
 
-76 tests covering DB CRUD, URL classification, tweet parsing, article fallback, image classification parsing, and noise detection.
+123 tests covering DB CRUD, URL classification, tweet parsing, article fallback, image classification parsing, noise detection, message formatting, prompt assembly, HTML sanitization, and recap splitting.
 
 ## Environment Variables
 
@@ -76,29 +80,18 @@ python -m pytest tests/ -v
 - Link fetching and image processing run as background asyncio tasks (30s poll)
 - Fetch failures only update status, never block message collection
 - Link fetcher fallback: fxtwitter (Twitter) -> trafilatura -> markdown.new
-- Noise pre-filtering is rule-based (pure emoji, short noise words, <5 chars)
+- Noise pre-filtering is rule-based (pure emoji, short noise words, ASCII <5 chars)
 - All messages deduplicated via UNIQUE(chat_id, telegram_msg_id)
+- Recap pipeline: query non-noise messages → format with reply chains/links/images → one-shot LLM generation → HTML sanitize + split → send to channel
+- Recap LLM: `claude -p` primary (free), OpenRouter Haiku fallback
+- `/recap [YYYY-MM-DD]` for on-demand, daily job at 23:00 SGT (15:00 UTC)
+- Recap output: Telegram HTML with expandable blockquotes for minor topics + deep links
 
-## Phase 2 Exploration Results (2026-03-06)
+## Phase 2 Research (2026-03-06)
 
-Recap generation pipeline validated. Full research docs in `docs/phase2/`.
+Full research docs in `docs/phase2/`, output samples in `docs/phase2/recap-output-samples/`.
 
-**Validated approach (Variation D prompt):**
-- One-shot LLM generation via `claude -p` (free), OpenRouter as fallback
-- Telegram HTML output with expandable blockquotes for minor topics + deep links to original messages
-- Two-layer noise filtering: rule-based pre-filter + LLM in-prompt
-- Reply-chain enrichment in formatter input enables LLM to untangle interleaved topics
-- Quality: 9.4/10 synthetic, 9.3/10 real data, 0 hallucinations across 23 attribution checks
-
-**Rejected approaches:** multi-step pipeline (unnecessary complexity), embedding-based topic clustering (LLM does it better natively), MarkdownV2 (escaping nightmare), separate LLM noise classification (loses context), streaming delivery (partial HTML issues).
-
-**Known issue:** `is_noise()` `len(text) < 5` falsely flags meaningful short Chinese messages. Must fix before production.
-
-**Key files for implementation:**
-- `docs/phase2/README.md` — executive summary + all takeaways
-- `docs/phase2/prompt-variations.md` Section 4 — final consolidated Var D prompt
-- `docs/phase2/telegram-formatting.md` — HTML template + deep link format
-- `docs/phase2/recap-output-samples/` — actual recap output samples
+**Key decisions:** one-shot LLM (not multi-step pipeline), Telegram HTML (not MarkdownV2), rule-based + in-prompt noise filtering (not separate LLM classifier), reply-chain enrichment for topic untangling.
 
 ## Code Conventions
 

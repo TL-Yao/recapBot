@@ -10,7 +10,9 @@ Telegram bot that monitors group chats, collects messages, fetches linked conten
   - Articles: trafilatura -> markdown.new fallback
 - **Image classification** — Gemini Flash (via OpenRouter) classifies images as meme/meaningful/noise
 - **Noise filtering** — rule-based pre-filter for emoji-only, short messages, etc.
-- **Daily recap generation** (Phase 2, planned) — Chinese summaries via `claude -p`
+- **Daily recap generation** — Chinese daily summaries via `claude -p` (OpenRouter fallback), sent to Telegram channel
+  - `/recap` command for on-demand generation, `/recap YYYY-MM-DD` for specific dates
+  - Scheduled daily at 23:00 SGT
 
 ## Project Structure
 
@@ -28,7 +30,11 @@ telRecapBot/
 │   ├── run_collector.sh     # Start collector (background, with PID tracking)
 │   ├── stop_collector.sh    # Stop collector
 │   └── status.sh            # Show process status + DB stats
-├── tests/                   # 76 tests (pytest + pytest-asyncio)
+├── recap/
+│   ├── formatter.py         # Message formatting with reply chains, links, images
+│   ├── generator.py         # LLM prompt assembly + claude-cli/OpenRouter fallback
+│   └── sender.py            # HTML sanitization, splitting, Telegram delivery
+├── tests/                   # Tests (pytest + pytest-asyncio)
 ├── docs/
 │   └── phase0/              # Phase 0 exploration results and notes
 ├── data/                    # SQLite DB + images (gitignored)
@@ -115,12 +121,19 @@ python -m pytest tests/ -v
                           ├── Link messages  --> store + async background fetch
                           ├── Photo messages --> store + async background classify
                           └── Noise filter   --> flag short/emoji-only messages
+
+[Daily 23:00 SGT / /recap command]
+      |
+      └── Query messages --> Format with reply chains/links/images
+              --> One-shot LLM generation (claude -p / OpenRouter)
+              --> HTML sanitize + split --> Send to Telegram channel
 ```
 
 - Message listener is the main loop, never blocks
 - Link fetching and image processing run as background asyncio tasks (30s polling)
 - Fetch failures only update DB status, never block message collection
 - All messages deduplicated via `UNIQUE(chat_id, telegram_msg_id)`
+- Recap uses `claude -p` (primary, free) with OpenRouter Haiku fallback
 
 ## License
 
