@@ -69,6 +69,10 @@ async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE) -> 
         return
 
     user = msg.from_user
+    if msg.forward_origin:
+        from telegram import MessageOriginUser
+        if isinstance(msg.forward_origin, MessageOriginUser):
+            user = msg.forward_origin.sender_user
     msg_data = {
         "telegram_msg_id": msg.message_id,
         "chat_id": msg.chat_id,
