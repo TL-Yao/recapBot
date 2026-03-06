@@ -8,7 +8,10 @@ DB_PATH="$PROJECT_DIR/data/telrecap.db"
 
 echo "=== Collector Process ==="
 if [ -f "$PID_FILE" ] && kill -0 "$(cat "$PID_FILE")" 2>/dev/null; then
-    echo "Running (PID $(cat "$PID_FILE"))"
+    echo "Running via PID file (PID $(cat "$PID_FILE"))"
+elif systemctl is-active --quiet telrecapbot 2>/dev/null; then
+    SYSD_PID=$(systemctl show telrecapbot --property=MainPID --value 2>/dev/null)
+    echo "Running via systemd (PID $SYSD_PID)"
 else
     echo "Not running"
 fi
