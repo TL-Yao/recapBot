@@ -18,13 +18,17 @@ telRecapBot/
 │   └── store.py           # DB CRUD operations
 ├── scripts/
 │   ├── run_collector.sh   # Start collector (background, PID tracked)
+│   ├── run_dev.sh         # Start bot in dev mode (.env.dev)
 │   ├── stop_collector.sh  # Stop collector
+│   ├── sync_db.sh         # Sync production DB from Pi
 │   └── status.sh          # Process status + DB stats
 ├── recap/
+│   ├── cli.py             # Offline recap CLI (no bot needed)
+│   ├── pipeline.py        # Shared recap pipeline (query → format → generate)
 │   ├── formatter.py       # Message formatting with reply chains, links, images
 │   ├── generator.py       # LLM prompt + claude-cli/OpenRouter fallback
 │   └── sender.py          # HTML sanitization, splitting, Telegram delivery
-├── tests/                 # 123 tests (pytest + pytest-asyncio)
+├── tests/                 # pytest + pytest-asyncio
 ├── data/                  # SQLite DB + downloaded images (gitignored)
 └── logs/                  # Runtime logs (gitignored)
 ```
@@ -51,6 +55,45 @@ Foreground (for debugging):
 source .venv/bin/activate && python -m collector.bot
 ```
 
+## Local Development
+
+Two approaches for local dev, covering different scenarios:
+
+### Offline Recap Testing (no bot, no Telegram)
+
+Iterate on recap prompt/formatting using real production data, without running the bot:
+
+```bash
+./scripts/sync_db.sh                              # pull production DB from Pi
+python -m recap.cli                                # today, Chinese, stdout
+python -m recap.cli --date 2026-03-06              # specific date
+python -m recap.cli --lang en                      # English
+python -m recap.cli --date 2026-03-06 --send       # send to Telegram channel
+```
+
+Uses production `.env` by default (for `RECAP_CHAT_ID`, `DB_PATH`). Override with `ENV_FILE=.env.dev`.
+
+**Best for:** recap prompt tuning, formatter changes, LLM output iteration.
+
+### Test Bot Mode (live Telegram, isolated data)
+
+Run a separate bot instance against recapTestGroup with its own DB:
+
+```bash
+cp .env.dev.example .env.dev                       # fill in test bot token + group IDs
+./scripts/run_dev.sh                               # starts bot with .env.dev
+```
+
+The `.env.dev` uses `DB_PATH=./data/telrecap_dev.db` and `IMAGE_DIR=./data/images_dev/` to keep test data isolated. Forward messages into recapTestGroup to populate test data.
+
+**Best for:** message collection changes, forwarded message handling, image processing, bot command testing.
+
+### Config: ENV_FILE
+
+`config.py` loads `ENV_FILE` env var (default: `.env`). Scripts set this automatically:
+- `run_dev.sh` → `ENV_FILE=.env.dev`
+- `run_collector.sh` → uses default `.env`
+
 ## Testing
 
 ```bash
@@ -71,6 +114,7 @@ python -m pytest tests/ -v
 | `OPENROUTER_API_KEY` | For image classification |
 | `DB_PATH` | SQLite path (default: ./data/telrecap.db) |
 | `IMAGE_DIR` | Image storage (default: ./data/images/) |
+| `ENV_FILE` | Path to .env file (default: .env) |
 
 ## Architecture Notes
 
@@ -80,6 +124,7 @@ python -m pytest tests/ -v
 - Fetch failures only update status, never block message collection
 - Link fetcher fallback: fxtwitter (Twitter) -> trafilatura -> markdown.new
 - Noise pre-filtering is rule-based (pure emoji, short noise words, ASCII <5 chars)
+- Forwarded messages: original sender preserved via `forward_origin.sender_user`
 - All messages deduplicated via UNIQUE(chat_id, telegram_msg_id)
 - Recap pipeline: query non-noise messages → format with reply chains/links/images → one-shot LLM generation → HTML sanitize + split → send to channel
 - Recap LLM: `claude -p` primary (free), OpenRouter Haiku fallback
