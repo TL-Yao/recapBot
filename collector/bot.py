@@ -1,5 +1,6 @@
 from __future__ import annotations
 import asyncio
+import datetime as dt
 import logging
 import os
 import re
@@ -7,13 +8,17 @@ from datetime import datetime
 
 import aiosqlite
 from telegram import Update
-from telegram.ext import Application, MessageHandler, filters, ContextTypes
+from telegram.ext import Application, CommandHandler, MessageHandler, filters, ContextTypes
 
 import config
 from db.models import init_db
 from db.store import (save_message, save_link, save_image,
                       update_link, update_image,
-                      get_pending_links, get_pending_images)
+                      get_pending_links, get_pending_images,
+                      get_messages_for_recap)
+from recap.formatter import format_messages_for_recap, get_active_members
+from recap.generator import generate_recap
+from recap.sender import send_recap
 from collector.fetcher import classify_url, fetch_link_content
 from collector.image_processor import classify_image
 
@@ -47,7 +52,7 @@ def is_noise(text: str | None) -> bool:
     if not text:
         return True
     text = text.strip()
-    if len(text) < 5:
+    if text.isascii() and len(text) < 5:
         return True
     stripped = EMOJI_PATTERN.sub("", text).strip()
     if not stripped:
@@ -150,6 +155,89 @@ async def process_pending_images(app: Application) -> None:
         await asyncio.sleep(30)
 
 
+# --- Recap ---
+
+async def _run_recap(
+    bot,
+    db: aiosqlite.Connection,
+    target_date: str | None = None,
+) -> None:
+    """Core recap logic shared by /recap command and daily job."""
+    today = target_date or dt.date.today().isoformat()
+    date_start = f"{today}T00:00:00"
+    tomorrow = (dt.date.fromisoformat(today) + dt.timedelta(days=1)).isoformat()
+    date_end = f"{tomorrow}T00:00:00"
+
+    chat_id = config.RECAP_CHAT_ID
+    send_to = config.CHANNEL_ID or config.RECAP_CHAT_ID
+
+    data = await get_messages_for_recap(db, chat_id, date_start, date_end)
+
+    if not data["messages"]:
+        logger.info("No messages for recap on %s", today)
+        await bot.send_message(send_to, f"📴 {today} 群聊较安静，无需日报")
+        return
+
+    if len(data["messages"]) < 5:
+        logger.info("Only %d messages on %s, skipping recap", len(data["messages"]), today)
+        await bot.send_message(send_to, f"📴 {today} 仅 {len(data['messages'])} 条消息，无需日报")
+        return
+
+    formatted = format_messages_for_recap(
+        data["messages"], data["links"], data["images"],
+    )
+    active_members = get_active_members(data["messages"])
+
+    channel_id_str = str(chat_id).replace("-100", "", 1)
+
+    recap_html = await generate_recap(
+        formatted_messages=formatted,
+        chat_name="群聊",
+        date=today,
+        total_count=len(data["messages"]),
+        active_members=active_members,
+        channel_id=int(channel_id_str),
+    )
+
+    await send_recap(bot, send_to, recap_html)
+    logger.info("Recap sent for %s (%d messages)", today, len(data["messages"]))
+
+
+async def recap_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """Handle /recap command. Usage: /recap [YYYY-MM-DD]"""
+    msg = update.effective_message
+    if not msg:
+        return
+
+    target_date = None
+    if context.args:
+        try:
+            dt.date.fromisoformat(context.args[0])
+            target_date = context.args[0]
+        except ValueError:
+            await msg.reply_text("Usage: /recap [YYYY-MM-DD]")
+            return
+
+    db: aiosqlite.Connection = context.bot_data["db"]
+
+    await msg.reply_text("Generating recap...")
+
+    try:
+        await _run_recap(context.bot, db, target_date)
+    except Exception as e:
+        logger.exception("Recap generation failed")
+        await msg.reply_text("Recap generation failed. Check logs for details.")
+
+
+async def daily_recap_job(context: ContextTypes.DEFAULT_TYPE) -> None:
+    """Daily scheduled job — generates and sends recap."""
+    db: aiosqlite.Connection = context.bot_data["db"]
+    try:
+        await _run_recap(context.bot, db)
+    except Exception:
+        logger.exception("Daily recap job failed")
+
+
 # --- Application Setup ---
 
 async def post_init(app: Application) -> None:
@@ -160,6 +248,16 @@ async def post_init(app: Application) -> None:
         asyncio.create_task(process_pending_links(app)),
         asyncio.create_task(process_pending_images(app)),
     ]
+
+    # Schedule daily recap at 23:00 UTC+8 (15:00 UTC)
+    if app.job_queue:
+        app.job_queue.run_daily(
+            daily_recap_job,
+            time=dt.time(hour=15, minute=0, second=0),
+            name="daily_recap",
+        )
+        logger.info("Daily recap scheduled at 23:00 SGT (15:00 UTC)")
+
     logger.info("Bot started, background workers running")
 
 
@@ -181,6 +279,7 @@ def main() -> None:
         .post_shutdown(post_shutdown)
         .build()
     )
+    app.add_handler(CommandHandler("recap", recap_command))
     app.add_handler(MessageHandler(
         filters.Chat(config.GROUP_CHAT_IDS) & (filters.TEXT | filters.PHOTO | filters.CAPTION),
         handle_message,

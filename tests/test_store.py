@@ -9,6 +9,7 @@ from db.store import (
     save_message, save_link, update_link,
     save_image, update_image,
     get_pending_links, get_pending_images,
+    get_messages_for_recap,
 )
 
 
@@ -250,3 +251,85 @@ async def test_get_pending_images_returns_pending_only(db):
     assert len(pending) == 1
     assert pending[0]["id"] == iid2
     assert pending[0]["telegram_file_id"] == "file_2"
+
+
+# --- get_messages_for_recap ---
+
+@pytest.mark.asyncio
+async def test_recap_empty_chat(db):
+    result = await get_messages_for_recap(db, -1001234, "2026-03-06T00:00:00", "2026-03-07T00:00:00")
+    assert result == {"messages": [], "links": {}, "images": {}}
+
+
+@pytest.mark.asyncio
+async def test_recap_returns_non_noise_messages(db):
+    await save_message(db, _make_msg(telegram_msg_id=1, text="Good message", is_noise=0))
+    await save_message(db, _make_msg(telegram_msg_id=2, text="Noise", is_noise=1))
+    result = await get_messages_for_recap(db, -1001234, "2026-03-06T00:00:00", "2026-03-07T00:00:00")
+    assert len(result["messages"]) == 1
+    assert result["messages"][0]["text"] == "Good message"
+
+
+@pytest.mark.asyncio
+async def test_recap_filters_by_date_range(db):
+    await save_message(db, _make_msg(telegram_msg_id=1, date="2026-03-05T23:59:59"))
+    await save_message(db, _make_msg(telegram_msg_id=2, date="2026-03-06T10:00:00"))
+    await save_message(db, _make_msg(telegram_msg_id=3, date="2026-03-07T00:00:00"))
+    result = await get_messages_for_recap(db, -1001234, "2026-03-06T00:00:00", "2026-03-07T00:00:00")
+    assert len(result["messages"]) == 1
+    assert result["messages"][0]["telegram_msg_id"] == 2
+
+
+@pytest.mark.asyncio
+async def test_recap_filters_by_chat_id(db):
+    await save_message(db, _make_msg(telegram_msg_id=1, chat_id=-1001234))
+    await save_message(db, _make_msg(telegram_msg_id=2, chat_id=-1005678))
+    result = await get_messages_for_recap(db, -1001234, "2026-03-06T00:00:00", "2026-03-07T00:00:00")
+    assert len(result["messages"]) == 1
+
+
+@pytest.mark.asyncio
+async def test_recap_includes_done_links(db):
+    msg_id = await save_message(db, _make_msg(telegram_msg_id=1))
+    lid1 = await save_link(db, msg_id, "https://done.com", "article")
+    await update_link(db, lid1, title="Done Article", content="Body")
+    lid2 = await save_link(db, msg_id, "https://pending.com", "article")  # still pending
+
+    result = await get_messages_for_recap(db, -1001234, "2026-03-06T00:00:00", "2026-03-07T00:00:00")
+    assert msg_id in result["links"]
+    assert len(result["links"][msg_id]) == 1
+    assert result["links"][msg_id][0]["url"] == "https://done.com"
+    assert result["links"][msg_id][0]["title"] == "Done Article"
+
+
+@pytest.mark.asyncio
+async def test_recap_includes_done_images(db):
+    msg_id = await save_message(db, _make_msg(telegram_msg_id=1))
+    iid1 = await save_image(db, msg_id, "file_1")
+    await update_image(db, iid1, classification="meme", description="Funny cat")
+    await save_image(db, msg_id, "file_2")  # still pending
+
+    result = await get_messages_for_recap(db, -1001234, "2026-03-06T00:00:00", "2026-03-07T00:00:00")
+    assert msg_id in result["images"]
+    assert len(result["images"][msg_id]) == 1
+    assert result["images"][msg_id][0]["classification"] == "meme"
+
+
+@pytest.mark.asyncio
+async def test_recap_messages_sorted_by_date(db):
+    await save_message(db, _make_msg(telegram_msg_id=1, date="2026-03-06T12:00:00"))
+    await save_message(db, _make_msg(telegram_msg_id=2, date="2026-03-06T08:00:00"))
+    await save_message(db, _make_msg(telegram_msg_id=3, date="2026-03-06T15:00:00"))
+    result = await get_messages_for_recap(db, -1001234, "2026-03-06T00:00:00", "2026-03-07T00:00:00")
+    dates = [m["date"] for m in result["messages"]]
+    assert dates == sorted(dates)
+
+
+@pytest.mark.asyncio
+async def test_recap_message_dict_keys(db):
+    await save_message(db, _make_msg(telegram_msg_id=1))
+    result = await get_messages_for_recap(db, -1001234, "2026-03-06T00:00:00", "2026-03-07T00:00:00")
+    msg = result["messages"][0]
+    expected_keys = {"id", "telegram_msg_id", "user_id", "username",
+                     "display_name", "text", "date", "reply_to_msg_id"}
+    assert set(msg.keys()) == expected_keys

@@ -66,3 +66,17 @@ class TestIsNoise:
 
     def test_longer_meaningful_text(self):
         assert is_noise("I think BTC will reach 100k") is False
+
+    def test_short_chinese_not_noise(self):
+        assert is_noise("好的") is False
+        assert is_noise("收到") is False
+        assert is_noise("涨了") is False
+        assert is_noise("牛啊") is False
+
+    def test_single_chinese_char_not_noise(self):
+        assert is_noise("是") is False
+
+    def test_short_ascii_still_noise(self):
+        assert is_noise("hi") is True
+        assert is_noise("ok") is True
+        assert is_noise("lol") is True

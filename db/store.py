@@ -94,3 +94,68 @@ async def get_pending_images(db: aiosqlite.Connection) -> list[dict]:
         "SELECT id, telegram_file_id FROM images WHERE process_status='pending'"
     )
     return [{"id": r[0], "telegram_file_id": r[1]} for r in rows]
+
+
+async def get_messages_for_recap(
+    db: aiosqlite.Connection,
+    chat_id: int,
+    date_start: str,
+    date_end: str,
+) -> dict:
+    """Get messages with joined links and images for recap generation.
+
+    Args:
+        db: Active database connection.
+        chat_id: Telegram chat ID to query.
+        date_start: ISO datetime string, inclusive (e.g. "2026-03-06T00:00:00").
+        date_end: ISO datetime string, exclusive (e.g. "2026-03-07T00:00:00").
+
+    Returns:
+        {
+            "messages": list[dict],   # sorted by date ASC
+            "links": dict[int, list[dict]],    # keyed by message.id
+            "images": dict[int, list[dict]],   # keyed by message.id
+        }
+    """
+    MSG_COLS = ["id", "telegram_msg_id", "user_id", "username",
+                "display_name", "text", "date", "reply_to_msg_id"]
+
+    rows = await db.execute_fetchall(
+        """SELECT id, telegram_msg_id, user_id, username, display_name,
+                  text, date, reply_to_msg_id
+           FROM messages
+           WHERE chat_id = ? AND date >= ? AND date < ? AND is_noise = 0
+           ORDER BY date ASC""",
+        (chat_id, date_start, date_end),
+    )
+    messages = [dict(zip(MSG_COLS, r)) for r in rows]
+
+    if not messages:
+        return {"messages": [], "links": {}, "images": {}}
+
+    msg_ids = [m["id"] for m in messages]
+    placeholders = ",".join("?" * len(msg_ids))
+
+    link_rows = await db.execute_fetchall(
+        f"""SELECT message_id, url, link_type, title, content
+            FROM links
+            WHERE message_id IN ({placeholders}) AND fetch_status = 'done'""",
+        msg_ids,
+    )
+    links: dict[int, list[dict]] = {}
+    for r in link_rows:
+        entry = {"url": r[1], "link_type": r[2], "title": r[3], "content": r[4]}
+        links.setdefault(r[0], []).append(entry)
+
+    img_rows = await db.execute_fetchall(
+        f"""SELECT message_id, classification, description
+            FROM images
+            WHERE message_id IN ({placeholders}) AND process_status = 'done'""",
+        msg_ids,
+    )
+    images: dict[int, list[dict]] = {}
+    for r in img_rows:
+        entry = {"classification": r[1], "description": r[2]}
+        images.setdefault(r[0], []).append(entry)
+
+    return {"messages": messages, "links": links, "images": images}
