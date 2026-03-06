@@ -13,10 +13,8 @@ import config
 from db.models import init_db
 from db.store import (save_message, save_link, save_image,
                       update_link, update_image,
-                      get_pending_links, get_pending_images,
-                      get_messages_for_recap)
-from recap.formatter import format_messages_for_recap, get_active_members
-from recap.generator import generate_recap
+                      get_pending_links, get_pending_images)
+from recap.pipeline import run_recap_pipeline
 from recap.sender import send_recap
 from collector.fetcher import classify_url, fetch_link_content
 from collector.image_processor import classify_image
@@ -169,21 +167,17 @@ async def _run_recap(
 ) -> None:
     """Core recap logic shared by /recap command and daily job."""
     if target_date:
-        # Manual /recap with specific date: full day
         today = target_date
         date_start = f"{target_date}T00:00:00"
         tomorrow = (dt.date.fromisoformat(target_date) + dt.timedelta(days=1)).isoformat()
         date_end = f"{tomorrow}T00:00:00"
     elif use_24h:
-        # Daily job: past 24 hours
         now = dt.datetime.now(dt.timezone.utc)
-        end = now
         start = now - dt.timedelta(hours=24)
         date_start = start.strftime("%Y-%m-%dT%H:%M:%S")
-        date_end = end.strftime("%Y-%m-%dT%H:%M:%S")
+        date_end = now.strftime("%Y-%m-%dT%H:%M:%S")
         today = dt.date.today().isoformat()
     else:
-        # Manual /recap no date: today so far
         today = dt.date.today().isoformat()
         date_start = f"{today}T00:00:00"
         tomorrow = (dt.date.today() + dt.timedelta(days=1)).isoformat()
@@ -192,37 +186,17 @@ async def _run_recap(
     chat_id = config.RECAP_CHAT_ID
     send_to = config.CHANNEL_ID or config.RECAP_CHAT_ID
 
-    data = await get_messages_for_recap(db, chat_id, date_start, date_end)
+    recap_html = await run_recap_pipeline(
+        db=db, chat_id=chat_id,
+        date_start=date_start, date_end=date_end, lang=lang,
+    )
 
-    if not data["messages"]:
-        logger.info("No messages for recap on %s", today)
+    if recap_html is None:
         await bot.send_message(send_to, f"📴 {today} 群聊较安静，无需日报")
         return
 
-    if len(data["messages"]) < 5:
-        logger.info("Only %d messages on %s, skipping recap", len(data["messages"]), today)
-        await bot.send_message(send_to, f"📴 {today} 仅 {len(data['messages'])} 条消息，无需日报")
-        return
-
-    formatted = format_messages_for_recap(
-        data["messages"], data["links"], data["images"],
-    )
-    active_members = get_active_members(data["messages"])
-
-    channel_id_str = str(chat_id).replace("-100", "", 1)
-
-    recap_html = await generate_recap(
-        formatted_messages=formatted,
-        chat_name="群聊",
-        date=today,
-        total_count=len(data["messages"]),
-        active_members=active_members,
-        channel_id=int(channel_id_str),
-        lang=lang,
-    )
-
     await send_recap(bot, send_to, recap_html)
-    logger.info("Recap sent for %s (%d messages)", today, len(data["messages"]))
+    logger.info("Recap sent for %s", today)
 
 
 async def recap_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
